@@ -1,58 +1,71 @@
-name: Build and Release  
-  
-on:  
-  push:  
-    tags: ["v*"]  
-  workflow_dispatch:  
-    inputs:  
-      tag:  
-        description: "Release tag name"  
-        required: true  
-        default: "v1.0.0"  
-  
-permissions:  
-  contents: write  
-  
-jobs:  
-  build:  
-    runs-on: ubuntu-latest  
-    strategy:  
-      fail-fast: false  
-      matrix:  
-        version: ["9.2.L", "8.5.1"]  
-    steps:  
-      - name: Checkout repository with submodules  
-        uses: actions/checkout@v4  
-        with:  
-          submodules: recursive  
-  
-      - name: Install LuaJIT and rgbds  
-        run: sudo apt-get update && sudo apt-get install -y luajit rgbds  
-  
-      - name: Adapt template Makefile to rgbds 1.x CLI  
-        run: sed -i -e "s/\r$//" -e "/^[[:space:]]*-h[[:space:]]/d" -e "/^[[:space:]]*-L[[:space:]]/d" -e "s/-i src/-I src/" -e "s/--p 0xFF/--pad-value 0xFF/" LSDisJ/src/template/Makefile  
-  
-      - name: Build disassembly and ROM  
-        run: make -C LSDisJ VERSION=${{ matrix.version }}  
-  
-      - name: Upload artifact  
-        uses: actions/upload-artifact@v4  
-        with:  
-          name: lsdj-${{ matrix.version }}  
-          path: LSDisJ/build/${{ matrix.version }}/lsdj.gb  
-  
-  release:  
-    needs: build  
-    runs-on: ubuntu-latest  
-    steps:  
-      - name: Download all artifacts  
-        uses: actions/download-artifact@v4  
-        with:  
-          path: artifacts  
-  
-      - name: Create GitHub release  
-        uses: softprops/action-gh-release@v2  
-        with:  
-          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}  
-          files: artifacts/**/lsdj.gb  
+name: Build and Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+env:
+  # 项目源码面向旧版 RGBDS 语法与命令行选项,
+  # 0.7.0 是最后一个全部兼容且提供 Linux 预编译包的版本
+  RGBDS_VERSION: 0.7.0
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["9.2.L", "8.5.1"]
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install LuaJIT
+        run: sudo apt-get update && sudo apt-get install -y luajit
+
+      - name: Install pinned RGBDS
+        run: |
+          set -e
+          mkdir -p /tmp/rgbds
+          curl -fsSL \
+            "https://github.com/gbdev/rgbds/releases/download/v${RGBDS_VERSION}/rgbds-${RGBDS_VERSION}-linux-x86_64.tar.xz" \
+            -o /tmp/rgbds/rgbds.tar.xz
+          tar -xJf /tmp/rgbds/rgbds.tar.xz -C /tmp/rgbds
+          sudo find /tmp/rgbds -type f -name 'rgb???' -exec install -m 0755 {} /usr/local/bin/ \;
+          echo "Using rgbasm $(rgbasm -V)"
+
+      - name: Build disassembly and ROM
+        run: make -C LSDisJ VERSION=${{ matrix.version }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lsdj-${{ matrix.version }}
+          path: LSDisJ/build/${{ matrix.version }}/lsdj.gb
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          files: artifacts/**/lsdj.gb
           generate_release_notes: true
