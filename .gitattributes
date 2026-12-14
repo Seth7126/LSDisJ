@@ -1,0 +1,4 @@
+*.sym text eol=lf
+*.inc text eol=lf
+*.asm text eol=lf
+Makefile text eol=lf
