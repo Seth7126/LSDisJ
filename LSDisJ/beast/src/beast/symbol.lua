@@ -374,6 +374,21 @@ Symbols.parse_uncommented_line = function(self, bank_num, address, opts, body)
     end
 end
 
+Symbols.is_supported_target = function(self, bank_num, address)
+    if bank_num < 0 or address < 0 or address > 0xffff then return false end
+    if address >= 0xfea0 and address < 0xff00 then return false end -- unusable echo region
+    if address < 0x4000 and bank_num ~= 0 then return false end     -- ROM bank 0 only
+    if address >= 0x4000 and address < 0x8000 and bank_num == 0 then return false end
+    if address >= 0x8000 and address < 0xa000 then return false end -- VRAM
+    if address >= 0xc000 and address < 0xd000 and bank_num ~= 0 then return false end
+    if address >= 0xe000 and address < 0xfe00 then return false end -- ECHO RAM
+    if address >= 0xfe00 and address < 0xfea0 then return false end -- OAM
+    if address >= 0xff00 and address < 0xff80 then return false end -- I/O registers
+    if address >= 0xff80 and address < 0xffff and bank_num ~= 0 then return false end
+    if address == 0xffff then return false end                      -- IE register
+    return true
+end
+
 Symbols.parse_line = function(self, line)
     -- Break the line into groups
     local start_index, _, leading_semicolons, bank_num, address, opts, body =
@@ -387,7 +402,10 @@ Symbols.parse_line = function(self, line)
     -- Parse bank/address
     bank_num = tonumber(bank_num, 16)
     address = tonumber(address, 16)
-
+    -- Skip entries in memory areas beast cannot emit
+    if not self:is_supported_target(bank_num, address) then
+        return
+    end
     -- Trim first whitespace on body (used to separate from opts)
     body = body:sub(2)
 
