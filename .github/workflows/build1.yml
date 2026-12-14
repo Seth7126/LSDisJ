@@ -45,38 +45,19 @@ jobs:
           sudo find /tmp/rgbds -type f -name 'rgb???' -exec install -m 0755 {} /usr/local/bin/ \;
           echo "Using rgbasm $(rgbasm -V)"
 
-      # 根因修复:sym/inc 文件是 CRLF。Lua 的 file:lines() 只剥离 \n,每行末尾残留 \r:
-      # 1) 所有带尺寸的条目(.code:xxxx / .data / .text / :replace:xxxx / :file:xxxx)
-      #    因 "^:(%x+)$" 正则匹配失败而被静默丢弃;
-      # 2) :op 操作数体把 \r 带进生成的指令操作数(如 ld a, [rRAMG\r]),rgbasm 0.7.0
-      #    据此报 "unexpected newline" + "unexpected ]"(就是 9.2.L 卡住的两个错误);
-      # 3) 注释体也带 \r。归一成 LF 后三者一并消失。
-      - name: Normalize sym/inc line endings to LF
+      # beast 源码已修复(不再用 CI sed 补丁):
+      #   symbol.lua / read_symbols        —— 读取时剥离行尾 \r(CRLF 容错)
+      #   symbol.lua / is_supported_target —— 跳过 VRAM/ECHO/OAM/IO/IE 等不支持的 sym 条目
+      #   format.lua / generate_bank_data  —— 数据段索引上限夹到 #bank.data,修复越界崩溃
+      #   format.lua / generate_bank_file  —— 步进上限夹到实际 bank 数据长度
+      # 以下归一步骤仅作兜底:.inc 文件会直接被 rgbasm 读取,不受 symbol.lua 修复影响。
+      # 待仓库文件全部转为 LF 并提交 .gitattributes 后,此步骤可删除。
+      - name: Normalize sym/inc line endings to LF (safety net)
         run: |
           sed -i 's/\r$//' LSDisJ/src/lsdj-*.sym LSDisJ/src/lsdj-*.inc LSDisJ/src/hardware.inc
           for f in LSDisJ/src/lsdj-*.sym LSDisJ/src/lsdj-*.inc LSDisJ/src/hardware.inc; do
             printf '%s: %s lines still contain CR\n' "$f" "$(grep -c $'\r' "$f" || true)"
           done
-
-      # beast 隐患:bank >= 1 时 get_bank_end_address 返回 0x8000,而数据索引按
-      # (address % 0x4000) + 1 计,上限只有 0x4000,"check_index >= end_address"
-      # 永不触发;没有终止符的数据段会一路读越界,string.byte 取到 nil,
-      # 在 format_full_data_line 崩溃(8.5.1 实测:bad argument #8 ... got nil)。
-      # 把索引上限夹到 #bank.data:bank 0 行为不变,generate_bank_file 里的
-      # 同名 address 变量不受影响(它匹配的是 "check_index >= end_address")。
-      - name: Patch beast data-run out-of-bounds read
-        run: |
-          sed -i 's/check_index >= end_address/check_index >= math.min(end_address, #bank.data)/g' LSDisJ/beast/src/beast/format.lua
-          grep -n "math.min(end_address" LSDisJ/beast/src/beast/format.lua
-
-      # 修复 8.5.1:beast 读 sym 时遇到指向 VRAM/ECHO/OAM/IO/IE 的行会直接 error 退出。
-      # 此补丁让 beast 静默跳过这些不支持的内存目标(在 parse_line 中,定义解析之后)。
-      - name: Patch beast to skip unsupported sym targets
-        run: |
-          sed -i \
-            '/address = tonumber(address, 16)/a if address >= 0x8000 and not (address >= 0xa000 and address < 0xc000) and not (bank_num == 0 and address >= 0xff80 and address < 0xffff) then return end -- skip VRAM/ECHO/OAM/IO/IE sym targets' \
-            LSDisJ/beast/src/beast/symbol.lua
-          grep -n "skip VRAM" LSDisJ/beast/src/beast/symbol.lua
 
       # 屏蔽数百行 EQU/-i 弃用警告([-Wobsolete]),只影响日志可读性,不影响构建
       - name: Silence obsolete-syntax warnings
