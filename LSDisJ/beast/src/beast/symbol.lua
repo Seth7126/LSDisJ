@@ -402,7 +402,8 @@ end
 
 Symbols.read_symbols = function(self, file)
     for line in file:lines() do
-        self:parse_line(line)
+        -- Tolerate CRLF line endings (file:lines() only strips "\n")
+        self:parse_line((line:gsub("\r$", "")))
     end
 end
 
