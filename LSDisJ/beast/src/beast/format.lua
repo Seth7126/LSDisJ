@@ -224,7 +224,11 @@ FileGenerator.generate_bank_data = function(self, bank_num, address, bank_file)
     local replacements = bank_symbols.replacements
 
     local index = address_to_index(address)
-    local end_address = self:get_bank_end_address(bank_num)
+    -- get_bank_end_address() returns 0x8000 for banks >= 1, but data indexes
+    -- are (address % 0x4000) + 1, so the bare bound is unreachable and data
+    -- runs would read past the end of bank.data (nil byte -> crash in
+    -- format_full_data_line). Clamp to the actual data length.
+    local end_address = math.min(self:get_bank_end_address(bank_num), #bank.data)
     local region = bank_symbols.regions[address] or {}
     local size = 0
 
@@ -298,7 +302,7 @@ FileGenerator.generate_bank_file = function(self, bank_num)
     file:write(self.formatter:format_bank_header(bank_num))
 
     local address = self:get_bank_start_address(bank_num)
-    local end_address = self:get_bank_end_address(bank_num)
+    local end_address = self:get_bank_start_address(bank_num) + #bank.data
 
     while address < end_address do
         -- Write labels
