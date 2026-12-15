@@ -238,12 +238,20 @@ FileGenerator.generate_bank_data = function(self, bank_num, address, bank_file)
     local check_index = index
 
     if region.region_type == "data" or region.region_type == "text" and region.size > 0 then
-        -- Get data size for region: can only be terminated by end of bank or file
+        -- Get data size for region: can only be terminated by end of bank or
+        -- file, or by the next label. Labels inside declared regions must
+        -- still be emitted on their own line: instructions elsewhere may
+        -- reference them, and a skipped label becomes an "Unknown symbol"
+        -- error at link time. Splitting the data run at the label keeps the
+        -- assembled bytes identical.
         repeat
             size = size + 1
             check_address = check_address + 1
             check_index = check_index + 1
-        until check_index >= end_address or size >= region.size or files[check_address]
+        until check_index >= end_address
+            or size >= region.size
+            or files[check_address]
+            or labels[check_address]
     else
         -- Get data size for plain data: can be terminated by instructions, new labels, comments, and other symbols
         repeat
@@ -819,7 +827,11 @@ Formatter.format_text = function(self, rom, bank_num, address, size)
         local char = data:sub(index, index)
         local byte = string.byte(char)
 
-        if (byte < 0x20 and char ~= "\t" and char ~= "\n") or byte == 0x7f then
+        -- Treat bytes >= 0x80 as non-printable: rgbasm requires source files
+        -- to be valid UTF-8, so raw high bytes inside db "..." strings make
+        -- assembly fail with "Input string is not valid UTF-8". Emitting them
+        -- as $xx produces identical assembled bytes.
+        if (byte < 0x20 and char ~= "\t" and char ~= "\n") or byte == 0x7f or byte >= 0x80 then
             -- Handle non-printable bytes
 
             if has_preceeding_char then
